@@ -1,0 +1,19 @@
+{
+    "filename": "../../20171031_A124/A124_run_23_24_26.root",
+    "h2_name": "Coinc/mCoinc_gamma_b_te",
+    "h1_name": "Time/hTime__n_nim__sec_tov",
+    "outfolder":"../results/A124_run_23_24_26_map",
+    "rebin": 8,    
+    "Tcycle": 10.0,    
+    "FitLimits":[0, 10],
+    "Tbeam": [1, 1, 1, true],
+    "bg":[1497, 1450, 1650, true, 10],
+    "Phia": [500, 1,2000,false],
+    "Phib": [500, 1,2500,false],    
+    "T12a": [0.2, 0.1, 0.5, true, 0.05],
+    "T12b": [3, 2, 8, true, 0.05],    
+    "use_tov_beta": false,
+    "use_tov_gamma": false,    
+    "model": "FitBateman2IsoIndependent_py",    
+    "mode":"map-loop"     
+}
