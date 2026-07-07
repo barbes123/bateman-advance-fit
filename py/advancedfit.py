@@ -11,7 +11,9 @@ warnings.filterwarnings("ignore", category=RuntimeWarning, module="scipy.optimiz
 dpi = 300
 
 ofolder_map = ""
-# conf = None
+
+plotCHI2HEATMAP = False
+plotCHI2DELTAHEATMAP = False
 
 def do_map(conf, bateman_model, data, step):
     
@@ -24,22 +26,26 @@ def do_map(conf, bateman_model, data, step):
     
     stepa = conf.t12a_pars[4]
     stepb = conf.t12b_pars[4]
-    
-    ta_axis, tb_axis, chi2Map, flagMap = chi2_map_t12(conf, bateman_model, data, stepa, stepb, ofolder_map)
+        
+    ta_axis, tb_axis, chi2Map, flagMap, df_bgi = chi2_map_t12(conf, bateman_model, data, stepa, stepb, ofolder_map)
     
     plot_chi2_terminal(ta_axis, tb_axis, chi2Map, f"{opath}/{prefix}_")
     
     df = save_with_pandas(ta_axis, tb_axis, chi2Map)
     df_flags = save_with_pandas(ta_axis, tb_axis, flagMap)
     
-    plt_chi2, ax = plot_chi2_heat_map_from_df(df, True)
-    plt_chi2.savefig(f"{opath}/{prefix}_chi2.png", dpi = dpi)
+    
+    if plotCHI2HEATMAP:
+        plt_chi2, ax = plot_chi2_heat_map_from_df(df, True)
+        plt_chi2.savefig(f"{opath}/{prefix}_chi2.png", dpi = dpi)
     
     
     df_delta = plot_chi2_delta_terminal(df, f"{opath}/{prefix}_")
     
-    plt_chi2_delta, ax = plot_delta_heatmap_from_df(df_delta, True)
-    plt_chi2_delta.savefig(f"{opath}/{prefix}_chi2_delta.png", dpi = dpi)
+    
+    if plotCHI2DELTAHEATMAP:
+        plt_chi2_delta, ax = plot_delta_heatmap_from_df(df_delta, True)
+        plt_chi2_delta.savefig(f"{opath}/{prefix}_chi2_delta.png", dpi = dpi)
     
     plt_contour, ax = plot_contour(df_delta, df_flags)
     plt_contour.savefig(f"{opath}/{prefix}_contour.png", dpi = dpi)   
@@ -52,6 +58,8 @@ def do_map(conf, bateman_model, data, step):
     
     df_delta.to_csv(f"{opath}/{prefix}delta_chi2.csv")
     df_delta.to_json(f"{opath}/{prefix}delta_chi2.json")
+    
+    return df_bgi
     
     
 def save_with_pandas(ta_axis, tb_axis, map):
@@ -74,7 +82,7 @@ def save_with_pandas(ta_axis, tb_axis, map):
     
     return df
 
-def check_params(params, cov, ofolder=None, conf=None, opath=None):
+def check_params(params, cov, chi2, ofolder=None, conf=None, opath=None):
     
     # print("-----------------------------")
     # print("Checking Parameters from fit")
@@ -86,7 +94,7 @@ def check_params(params, cov, ofolder=None, conf=None, opath=None):
     # print(f"File: {ofile}")   
     
     errors = np.sqrt(np.diag(cov))
-    param_names = ["T12a", "Pa", "B", "Tbeam", "T12b", "Pb"]
+    param_names = ["T12a", "Pa", "B", "Tbeam", "T12b", "Pb", "Chi2", "Flags"]
     fit_results = {name: {"val": p, "err": e} for name, p, e in zip(param_names, params, errors)}
     param_map = {
         "T12a": "t12a_pars",
@@ -109,11 +117,14 @@ def check_params(params, cov, ofolder=None, conf=None, opath=None):
         f.write("-" * 120)
         f.write("\n")
     
-    
+    # df_fit = pd.DataFrame(columns=["T12a", "Pa", "B", "Tbeam", "T12b", "Pb", "Chi2", "Flags"])
+    output_data = {}
+
     flag = ""
     for name, res in fit_results.items():
         # f.write(f"{name:<10} | {res['val']:>12.4f} | {res['err']:>12.4f}" + " ")
         f.write(f"| {res['val']:>6.4f}({res['err']:>6.4f})" + " ")
+        output_data[name] = res["val"]
         if res["val"] < eps:
             flag = f"{flag} eps: {name}"
         if res["val"] < 0:
@@ -126,13 +137,16 @@ def check_params(params, cov, ofolder=None, conf=None, opath=None):
             if np.isclose(res["val"], initial_pars[1], rtol=1e-05, atol=1e-08, equal_nan=False):     
                 flag = f"{flag} LL: {name}"
             if np.isclose(res["val"], initial_pars[2], rtol=1e-05, atol=1e-08, equal_nan=False):     
-                flag = f"{flag} HL: {name}"                         
-                
+                flag = f"{flag} HL: {name}"                                         
             
-            
+    f.write(f"| {chi2}" + " ")        
     f.write(f"| {flag}" + "\n")
-    f.write("-"*120 + "\n")
-    return flag
+    f.write("-"*130 + "\n")
+    
+    output_data["Chi2"] = chi2
+    output_data["Flags"] = flag
+    
+    return output_data
       
 
 def chi2_map_t12(conf, bateman_model, data, stepa, stepb, opath):
@@ -150,12 +164,15 @@ def chi2_map_t12(conf, bateman_model, data, stepa, stepb, opath):
     ta_axis = set()
     tb_axis = set()
     
-    ta = conf.t12a_pars[1]    
+    ta = conf.t12a_pars[1]
+    
+    df_map = pd.DataFrame(columns=["T12a", "Pa", "B", "Tbeam", "T12b", "Pb", "Chi2", "Flags"])    
     
     while conf.t12a_pars[1] <= ta <= conf.t12a_pars[2]:
-        # print("<< ",ta, " >>")        
+        print("<<< T12a: ",ta, " >>>")        
         tb = conf.t12b_pars[1]
         while conf.t12b_pars[1] <= tb <= conf.t12b_pars[2]:
+            print("< T12b: ",tb, " >")        
             ta = round(ta, 3)
             tb = round(tb, 3)
             
@@ -168,7 +185,11 @@ def chi2_map_t12(conf, bateman_model, data, stepa, stepb, opath):
             chi2 = np.sum((residuals / filtered_data["yerr"])**2)
             chi2 = round(chi2,2)
             
-            flags = check_params(params, cov, ofolder_map, conf, opath)
+            output_data = check_params(params, cov, chi2, ofolder_map, conf, opath)
+            new_row = pd.DataFrame([output_data])
+            df_map = pd.concat([df_map, new_row], ignore_index=True)
+            
+            flags = output_data["Flags"]
             
             if "LL: Pa" in flags:
                 flagMap[(ta,tb)] = "LL: Pa"
@@ -184,7 +205,7 @@ def chi2_map_t12(conf, bateman_model, data, stepa, stepb, opath):
             conf.t12b_pars[0] = tb
         ta+=stepa
         conf.t12a_pars[0] = ta
-    return ta_axis, tb_axis, chi2Map, flagMap
+    return ta_axis, tb_axis, chi2Map, flagMap, df_map
 
 
 def plot_chi2_terminal(ta_axis, tb_axis, chi2Map, ofolder=None):

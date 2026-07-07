@@ -61,12 +61,13 @@ def get_args(default_json_file):
 # TH1F -> ASCII
 # -----------------------------
 
-def th1f_to_ascii(th1_hist):    
+def th1f_to_ascii(th1_hist, conf):    
     if not th1_hist:
         print(f"Histogram '{th1_hist}' not found")
         return
     
     nbins = th1_hist.GetNbinsX()
+    print("Total bins", nbins)
     x = []
     y = []
     yerr = []
@@ -82,12 +83,28 @@ def th1f_to_ascii(th1_hist):
             y.append(content)
             yerr.append(th1_hist.GetBinError(i)if th1_hist.GetBinError(i) else 0)
             
-    result = {
+            print("bin",i,"content", content)
+            
+    del x[-1]
+    del y[-1]
+    del yerr[-1]
+    
+    full_data = {
         "x": np.array(x),
         "y": np.array(y),
         "yerr": np.array(yerr)
     }
-    return result
+    
+    result = full_data
+    
+    if conf.fit_limits:
+        result =  {
+            "x": full_data["x"][(full_data["x"] >= conf.fit_limits[0]) & (full_data["x"] <= conf.fit_limits[1])],
+            "y": full_data["y"][(full_data["x"] >= conf.fit_limits[0]) & (full_data["x"] <= conf.fit_limits[1])],
+            "yerr": np.sqrt(full_data["y"])[(full_data["x"] >= conf.fit_limits[0]) & (full_data["x"] <= conf.fit_limits[1])]
+        } 
+    
+    return full_data, result
 
 def main():
     
@@ -167,13 +184,14 @@ def main():
     # Enable proper errors
     h1.Sumw2()
 
-    data = th1f_to_ascii(h1)
+    data_origin, data = th1f_to_ascii(h1, conf)
     df_data = pd.DataFrame(data)
-    data_origin = data
+    # data_origin = data
     # print(df_data)
     
     
     if mapMode:            
+        
         print("------------------------------")
         print("MAP MODE")
         print("------------------------------")   
@@ -188,14 +206,23 @@ def main():
         print("MAP LOOP MODE")
         print("------------------------------")   
         
-        
+        df_final = pd.DataFrame(columns=["T12a", "Pa", "B", "Tbeam", "T12b", "Pb", "Chi2", "Flags"])
+        df_final = pd.DataFrame()
         bgi = conf.bg_pars[1]
         conf.bg_pars[3] = True
         
         while bgi <= conf.bg_pars[2]:
-            conf.bg_pars[0] = bgi     
-            do_map(conf, bateman2, data, 0.01)            
+            conf.bg_pars[0] = bgi 
+            print(f"Doing looping over T12a,b for bg {bgi}")    
+            df_bgi = do_map(conf, bateman2, data, 0.01)
+            df_final = pd.concat([df_final, df_bgi], ignore_index=True)
             bgi+=conf.bg_pars[4]
+        
+        opath = f"{conf.outfolder}"
+        prefix = f"bg_{conf.bg_pars[0]}"
+        ofolder_map = f"{opath}/{prefix}_"
+        df_final.to_csv(f"{opath}/df_final.csv")
+        df_final.to_json(f"{opath}/df_final.json")
         exit()
     
     
@@ -251,10 +278,12 @@ def main():
         Tbeam_fit = [fit_results["Tbeam"]["val"], fit_results['Tbeam']['err']]
         
         
-        T12b_fit = [fit_results["T12b"]["val"], fit_results['T12b']['err']]        
-        Pb_fit = fit_results["Pb"]["val"], fit_results['Pb']['err']
-
-
+        try:
+            T12b_fit = [fit_results["T12b"]["val"], fit_results['T12b']['err']]        
+            Pb_fit = fit_results["Pb"]["val"], fit_results['Pb']['err']
+        except:
+            T12b_fit = {0:0,1:0}
+            Pb_fit = {0:0,1:0}
 
 
 
@@ -268,7 +297,7 @@ def main():
         else:
             fitted_total = bateman2(data["x"], *params)
             fitted_a = FitBateman1Iso_py()(data["x"], T12a_fit[0], fit_results["Pa"]["val"], bg[0], fit_results["Tbeam"]["val"])
-            fitted_b = FitBateman1Iso_py()(data["x"], T12b_fit[0], fit_results["Pb"]["val"], bg[0], fit_results["Tbeam"]["val"])
+            # fitted_b = FitBateman1Iso_py()(data["x"], T12b_fit[0], fit_results["Pb"]["val"], bg[0], fit_results["Tbeam"]["val"])
 
 
         print("-----------------------------")
@@ -428,7 +457,10 @@ def main():
         plt.plot(data["x"], fitted_a, '--', color='green', label=r'(A) $T_{1/2,a} = $'+ f' {T12a_fit[0]:.2f} ± {T12a_fit[1]:.2f} s ' + r'$\Phi$ = ' + f'{Pa_fit[0]:.0f}({Pa_fit[1]:.0f})')
 
         # 5. Component B (Purple)
-        plt.plot(data["x"], fitted_b, '-.', color='purple', label=r'(B) $T_{1/2,b} = $'+ f' {T12b_fit[0]:.2f} ± {T12b_fit[1]:.2f} s ' + r'$\Phi$ = ' + f'{Pb_fit[0]:.0f}({Pb_fit[1]:.0f})')
+        try:
+            plt.plot(data["x"], fitted_b, '-.', color='purple', label=r'(B) $T_{1/2,b} = $'+ f' {T12b_fit[0]:.2f} ± {T12b_fit[1]:.2f} s ' + r'$\Phi$ = ' + f'{Pb_fit[0]:.0f}({Pb_fit[1]:.0f})')
+        except:
+            pass
 
         # 6. Background (Dotted Black)
         plt.axhline(bg[0], linestyle=":", color="black", label="Background " + f'{bg[0]:.0f} ± {bg[1]:.0f}')
